@@ -6,7 +6,7 @@
     <Authors>Vasiliy Zalatov</Authors>
     <Product>Rift</Product>
     <!-- CI overrides this with the tag on release builds (v0.11.2 -> 0.11.2). -->
-    <Version>0.11.2</Version>
+    <Version>0.12.0</Version>
     <!-- Keep only satellite assemblies for languages Rift is translated to. -->
     <SatelliteResourceLanguages>ru</SatelliteResourceLanguages>
   </PropertyGroup>
