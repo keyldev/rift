@@ -202,6 +202,39 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+
+            <StackPanel Spacing="2" Margin="0,16,0,0" IsVisible="{Binding HasNearbyPeers}">
+              <TextBlock Classes="section" Text="{x:Static l:Strings.SectionNearbyPcs}" />
+              <ItemsControl ItemsSource="{Binding NearbyPeers}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:PeerSidebarItem">
+                    <Button Classes="flat nav"
+                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenOrPairPeerCommand}"
+                            CommandParameter="{Binding}" ToolTip.Tip="{Binding Tip}">
+                      <Button.ContextMenu>
+                        <ContextMenu>
+                          <MenuItem Header="{x:Static l:Strings.MenuSendSelectedToPc}"
+                                    IsEnabled="{Binding IsPaired}"
+                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SendToPeerCommand}"
+                                    CommandParameter="{Binding}" />
+                          <MenuItem Header="{x:Static l:Strings.MenuUnpairPeer}"
+                                    IsEnabled="{Binding IsPaired}"
+                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).UnpairPeerCommand}"
+                                    CommandParameter="{Binding}" />
+                        </ContextMenu>
+                      </Button.ContextMenu>
+                      <DockPanel>
+                        <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Margin="2,0,10,0"
+                                 Fill="{Binding StatusBrush}" VerticalAlignment="Center" />
+                        <TextBlock DockPanel.Dock="Right" Classes="dim" FontSize="11" Margin="6,0,0,0"
+                                   Text="{Binding Subtitle}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      </DockPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
           </StackPanel>
         </ScrollViewer>
         </DockPanel>

@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Rift.App.ViewModels;
 
 namespace Rift.App.Views;
@@ -34,4 +35,15 @@ public partial class SettingsView : UserControl
     }
 
     private void OnTagNameLostFocus(object? sender, RoutedEventArgs e) => Vm?.SaveTags();
+
+    private void OnLinkFieldLostFocus(object? sender, RoutedEventArgs e) => Vm?.SaveLink();
+
+    private async void OnAddSharedFolderClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is null || TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage)
+            return;
+        var picked = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { AllowMultiple = false });
+        if (picked.Count > 0 && picked[0].TryGetLocalPath() is { } path)
+            Vm.AddSharedFolder(path);
+    }
 }

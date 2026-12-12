@@ -1,7 +1,9 @@
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Rift.App.Services;
 using Rift.Core;
+using Rift.Core.Link;
 using Rift.Core.Localization;
 using Rift.Core.Operations;
 using Rift.Shell;
@@ -59,7 +61,7 @@ public partial class MainWindowViewModel
     private Task TransferToOtherAsync(TransferMode mode)
     {
         var sources = ActiveTab.SelectedPaths;
-        if (!CanTransfer || OtherPane is not { } other || sources.Count == 0 || !ActiveTab.CanEditItems || !other.SelectedTab.IsFileSystem)
+        if (!CanTransfer || OtherPane is not { } other || sources.Count == 0 || !ActiveTab.CanEditItems || !other.SelectedTab.CanReceiveFiles)
             return Task.CompletedTask;
         return TransferAsync(mode, sources, other.SelectedTab.Path);
     }
@@ -68,17 +70,35 @@ public partial class MainWindowViewModel
     public async Task TransferAsync(TransferMode mode, IReadOnlyList<string> sources, string destination)
     {
         var verb = mode == TransferMode.Copy ? Strings.OpCopy : Strings.OpMove;
-        var title = Strings.OpTitle(verb, Describe(sources), PathCrumbs.Title(destination));
+        var isRemote = LinkPaths.IsLinkPath(destination) || sources.Any(LinkPaths.IsLinkPath);
+        var destTitle = LinkPaths.IsLinkPath(destination) ? Locations.Title(destination) : PathCrumbs.Title(destination);
+        var title = Strings.OpTitle(verb, Describe(sources), destTitle);
         var op = Operations.Start(title);
 
-        var transfer = new FileTransfer(mode, destination, new DialogConflictResolver(this),
-            new Progress<TransferProgress>(op.Update), op.PauseToken, op.Token);
-        var result = await transfer.RunAsync(sources);
+        TransferResult result;
+        if (isRemote)
+        {
+            var transfer = new RemoteTransfer(AppLink.Service, mode, destination, new DialogConflictResolver(this),
+                new Progress<TransferProgress>(op.Update), op.PauseToken, op.Token);
+            result = await transfer.RunAsync(sources);
+        }
+        else
+        {
+            var transfer = new FileTransfer(mode, destination, new DialogConflictResolver(this),
+                new Progress<TransferProgress>(op.Update), op.PauseToken, op.Token);
+            result = await transfer.RunAsync(sources);
+        }
 
         op.Complete(result.Canceled, result.Errors);
-        FollowMoves(result.Journal);
-        Remember(title, result.Journal);
-        await RefreshAsync(sources.Select(Path.GetDirectoryName).Append(destination), destination, result.Targets);
+        if (!isRemote)
+        {
+            FollowMoves(result.Journal);
+            Remember(title, result.Journal);
+        }
+        var foldersToRefresh = sources
+            .Select(s => LinkPaths.IsLinkPath(s) ? LinkPaths.GetDirectoryPath(s) : Path.GetDirectoryName(s))
+            .Append(destination);
+        await RefreshAsync(foldersToRefresh, destination, result.Targets);
     }
 
     // ---------- delete ----------
@@ -100,7 +120,7 @@ public partial class MainWindowViewModel
         var paths = tab.SelectedPaths;
         if (paths.Count == 0 || !tab.CanEditItems)
             return;
-        if (!OperatingSystem.IsWindows())
+        if (!OperatingSystem.IsWindows() || tab.IsRemote)
             permanent = true;
 
         // Like Explorer: the Recycle Bin needs no confirmation (it can be restored), permanent delete does.
@@ -124,6 +144,28 @@ public partial class MainWindowViewModel
         var op = Operations.Start($"{(permanent ? Strings.OpDelete : Strings.OpRecycle)} · {Describe(paths)}", canPause: false);
         try
         {
+            if (tab.IsRemote)
+            {
+                var errors = new List<OperationError>();
+                for (var i = 0; i < paths.Count; i++)
+                {
+                    op.Token.ThrowIfCancellationRequested();
+                    var p = paths[i];
+                    try
+                    {
+                        if (LinkPaths.ParseRemote(p) is { } r && AppLink.Service.ResolvePairedPeer(r.DeviceId) is { } peer)
+                            await AppLink.Service.Client.DeleteAsync(peer, r.ShareId, r.RelPath, op.Token);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        errors.Add(new OperationError(p, ex.Message));
+                    }
+                    op.Update(new TransferProgress(0, 0, i + 1, paths.Count, LinkPaths.GetFileName(p)));
+                }
+                op.Complete(canceled: false, errors);
+                await RefreshAsync([tab.Path]);
+                return;
+            }
             if (permanent)
             {
                 var errors = await FileOps.DeletePermanentlyAsync(paths, new Progress<TransferProgress>(op.Update), op.Token);
@@ -281,6 +323,14 @@ public partial class MainWindowViewModel
 
         try
         {
+            if (LinkPaths.ParseRemote(item.FullPath) is { } remote && AppLink.Service.ResolvePairedPeer(remote.DeviceId) is { } peer)
+            {
+                await AppLink.Service.Client.RenameAsync(peer, remote.ShareId, remote.RelPath, newName);
+                var parentPath = LinkPaths.GetDirectoryPath(item.FullPath) ?? tab.Path;
+                var renamedPath = LinkPaths.Combine(parentPath, newName);
+                await RefreshAsync([parentPath], tab.Path, [renamedPath]);
+                return;
+            }
             var (path, journal) = FileOps.Rename(item.FullPath, newName);
             FollowMoves(journal);
             Remember($"{item.Name} → {Path.GetFileName(path)}", journal);
@@ -298,10 +348,23 @@ public partial class MainWindowViewModel
     private async Task NewFolder()
     {
         var tab = ActiveTab;
-        if (!tab.IsFileSystem)
+        if (!tab.CanReceiveFiles)
             return;
         try
         {
+            if (tab.IsRemote && LinkPaths.ParseRemote(tab.Path) is { } remote && AppLink.Service.ResolvePairedPeer(remote.DeviceId) is { } peer)
+            {
+                var baseName = Strings.NewFolderName;
+                var candidate = baseName;
+                for (var i = 2; i < 1000 && tab.Items.Any(x => x.Name.Equals(candidate, StringComparison.OrdinalIgnoreCase)); i++)
+                    candidate = $"{baseName} ({i})";
+                var rel = string.IsNullOrEmpty(remote.RelPath) ? candidate : $"{remote.RelPath}/{candidate}";
+                await AppLink.Service.Client.MkdirAsync(peer, remote.ShareId, rel);
+                var createdPath = LinkPaths.RemoteFolder(remote.DeviceId, remote.ShareId, rel);
+                await tab.RefreshAsync([createdPath]);
+                tab.BeginRename();
+                return;
+            }
             var (path, journal) = FileOps.CreateFolder(tab.Path, Strings.NewFolderName);
             Remember(Strings.NewFolderName, journal);
             await tab.RefreshAsync([path]);

@@ -13,6 +13,7 @@ using Rift.App.Controls;
 using Rift.App.Services;
 using Rift.App.ViewModels;
 using Rift.Core;
+using Rift.Core.Link;
 using Rift.Core.Localization;
 using Rift.Core.Operations;
 
@@ -545,7 +546,7 @@ public partial class PaneView : UserControl
             {
                 LocationKind.RecycleBin => RecycleBinMenu(main, forSelection),
                 _ when forSelection => SelectionMenu(main, tab, screen),
-                _ when !tab.IsFileSystem => [Item(Strings.MenuRefresh, "Icon.Refresh", "Ctrl+R", tab.RefreshCommand)],
+                _ when !tab.CanReceiveFiles => [Item(Strings.MenuRefresh, "Icon.Refresh", "Ctrl+R", tab.RefreshCommand)],
                 _ => FolderMenu(main, screen),
             },
             Placement = anchor == Files && e.TryGetPosition(Files, out _) ? PlacementMode.Pointer : PlacementMode.BottomEdgeAlignedLeft,
@@ -594,6 +595,14 @@ public partial class PaneView : UserControl
         {
             items.Add(Item(Strings.MenuCopyToOther, "Icon.Copy", "F5", main.CopyToOtherCommand));
             items.Add(Item(Strings.MenuMoveToOther, "Icon.Move", "F6", main.MoveToOtherCommand));
+        }
+        if (!tab.IsRemote && main.HasOnlinePairedPeers)
+        {
+            var sendMenu = Item(Strings.MenuSendToPc, "Icon.Move", null, null);
+            sendMenu.ItemsSource = main.OnlinePairedPeers
+                .Select(peer => (Control)Item(peer.Name, "Icon.Move", null, main.SendToPeerCommand, parameter: peer))
+                .ToList();
+            items.Add(sendMenu);
         }
         items.Add(Item(Strings.MenuCopyPath, "Icon.Link", "Ctrl+Shift+C", main.CopyPathCommand));
         items.Add(TagsMenu(main, tab));
@@ -873,7 +882,7 @@ public partial class PaneView : UserControl
 
         var data = new DataTransfer();
         data.Add(DataTransferItem.Create(RiftFormat, new RiftDrag(pane, paths)));
-        if (TopLevel.GetTopLevel(this)?.StorageProvider is { } storage)
+        if (!tab.IsRemote && TopLevel.GetTopLevel(this)?.StorageProvider is { } storage)
         {
             foreach (var path in paths)
             {
@@ -912,7 +921,7 @@ public partial class PaneView : UserControl
 
     private DropPlan? Plan(DragEventArgs e)
     {
-        if (_tab is not { IsFileSystem: true } tab)
+        if (_tab is not { CanReceiveFiles: true } tab)
             return null;
 
         IReadOnlyList<string> paths = e.DataTransfer.TryGetValue(RiftFormat) is { } own
@@ -926,15 +935,23 @@ public partial class PaneView : UserControl
             ? row.FullPath
             : tab.Path;
 
-        var sameFolder = paths.All(p => string.Equals(Path.GetDirectoryName(p), destination.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
-                                        || string.Equals(Path.GetDirectoryName(p), destination, StringComparison.OrdinalIgnoreCase));
-        var intoItself = paths.Any(p => Directory.Exists(p) && IsSameOrInside(destination, p));
-        if (sameFolder || intoItself)
+        var involvesRemote = LinkPaths.IsLinkPath(destination) || paths.Any(LinkPaths.IsLinkPath);
+        if (!involvesRemote)
+        {
+            var sameFolder = paths.All(p => string.Equals(Path.GetDirectoryName(p), destination.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+                                            || string.Equals(Path.GetDirectoryName(p), destination, StringComparison.OrdinalIgnoreCase));
+            var intoItself = paths.Any(p => Directory.Exists(p) && IsSameOrInside(destination, p));
+            if (sameFolder || intoItself)
+                return null;
+        }
+        else if (paths.All(p => string.Equals(LinkPaths.GetDirectoryPath(p), destination.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)))
+        {
             return null;
+        }
 
-        // Explorer's rule: same drive moves, another drive copies. Ctrl forces copy, Shift forces move.
+        // Explorer's rule: same drive moves, another drive copies. Across LAN defaults to copy unless Shift is held.
         var copy = e.KeyModifiers.HasFlag(KeyModifiers.Control) ||
-                   (!e.KeyModifiers.HasFlag(KeyModifiers.Shift) && !FileTransfer.SameVolume(paths[0], destination));
+                   (!e.KeyModifiers.HasFlag(KeyModifiers.Shift) && (involvesRemote || !FileTransfer.SameVolume(paths[0], destination)));
         if (!e.DragEffects.HasFlag(DragDropEffects.Move))
             copy = true;
         return new DropPlan(paths, destination, copy);
@@ -958,7 +975,7 @@ public partial class PaneView : UserControl
         pane.IsDropTarget = plan is not null;
         if (plan is null)
             return;
-        var name = PathCrumbs.Title(plan.Destination);
+        var name = Locations.Title(plan.Destination);
         pane.DropIsCopy = plan.Copy;
         pane.DropTitle = plan.Copy ? Strings.DropCopy(name) : Strings.DropMove(name);
         pane.DropHint = plan.Copy ? Strings.DropHintCopy : Strings.DropHintMove;

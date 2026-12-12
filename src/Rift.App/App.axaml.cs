@@ -24,6 +24,7 @@ public partial class App : Application
         {
             var args = StartupArgs.Parse(desktop.Args ?? []);
             AppSettings.Load();
+            AppLink.Initialize();
             AppSettings.ApplyLook();
 
             // Must be set before any view is built: XAML reads strings once, at load. --lang beats the setting.
@@ -38,7 +39,11 @@ public partial class App : Application
             window.RestorePlacement(session?.Window);
             desktop.MainWindow = window;
 
-            desktop.Exit += (_, _) => AppSettings.SaveNow();
+            desktop.Exit += (_, _) =>
+            {
+                AppLink.Shutdown();
+                AppSettings.SaveNow();
+            };
             Perf.WatchUiThread();
             // For checking crash reports end to end: RIFT_TEST_CRASH=1 throws on the UI thread once the window is up.
             if (Environment.GetEnvironmentVariable("RIFT_TEST_CRASH") == "1")

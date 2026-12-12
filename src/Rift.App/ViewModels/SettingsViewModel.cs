@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Rift.App.Services;
 using Rift.Core;
+using Rift.Core.Link;
 using Rift.Core.Localization;
 
 namespace Rift.App.ViewModels;
@@ -68,6 +69,39 @@ public sealed partial class TagRow : ObservableObject
     public TagDefinition ToDefinition() => new(Id, string.IsNullOrWhiteSpace(Name) ? Strings.TagUnnamed : Name.Trim(), Color);
 }
 
+public sealed partial class SharedFolderRow : ObservableObject
+{
+    private readonly Action _onChanged;
+
+    public SharedFolderRow(SharedFolder share, Action onChanged)
+    {
+        _onChanged = onChanged;
+        Id = share.Id;
+        _name = share.Name;
+        _localPath = share.LocalPath;
+        _readOnly = share.ReadOnly;
+        _liveUpdates = share.LiveUpdates;
+    }
+
+    public string Id { get; }
+    [ObservableProperty] private string _name;
+    [ObservableProperty] private string _localPath;
+    [ObservableProperty] private bool _readOnly;
+    [ObservableProperty] private bool _liveUpdates;
+
+    partial void OnReadOnlyChanged(bool value) => _onChanged();
+    partial void OnLiveUpdatesChanged(bool value) => _onChanged();
+
+    public SharedFolder ToModel() => new()
+    {
+        Id = Id,
+        Name = string.IsNullOrWhiteSpace(Name) ? PathCrumbs.Title(LocalPath) : Name.Trim(),
+        LocalPath = LocalPath.Trim(),
+        ReadOnly = ReadOnly,
+        LiveUpdates = LiveUpdates,
+    };
+}
+
 /// <summary>The Settings screen (Ctrl+,). Every change applies at once and is saved; only the language needs a restart.</summary>
 public sealed partial class SettingsViewModel : ObservableObject
 {
@@ -115,12 +149,17 @@ public sealed partial class SettingsViewModel : ObservableObject
     public IReadOnlyList<AccentChoice> Accents { get; }
     public IReadOnlyList<HotkeyRow> Hotkeys { get; }
     public ObservableCollection<TagRow> Tags { get; } = [];
+    public ObservableCollection<SharedFolderRow> LinkShares { get; } = [];
 
     [ObservableProperty] private Choice? _theme;
     [ObservableProperty] private Choice? _backdrop;
     [ObservableProperty] private Choice? _language;
     [ObservableProperty] private bool _rememberFolderViews;
     [ObservableProperty] private bool _checkForUpdates;
+    [ObservableProperty] private bool _linkEnabled;
+    [ObservableProperty] private string _linkDeviceName = "";
+    [ObservableProperty] private string _linkInboxPath = "";
+    [ObservableProperty] private bool _linkAutoAccept = true;
     [ObservableProperty] private string? _hotkeyNotice;
 
     public ViewOptions View => ViewOptions.Current;
@@ -145,6 +184,13 @@ public sealed partial class SettingsViewModel : ObservableObject
         Tags.Clear();
         foreach (var tag in s.Tags)
             Tags.Add(new TagRow(tag));
+        LinkEnabled = s.Link.Enabled;
+        LinkDeviceName = string.IsNullOrWhiteSpace(s.Link.DeviceName) ? Environment.MachineName : s.Link.DeviceName;
+        LinkInboxPath = string.IsNullOrWhiteSpace(s.Link.InboxPath) ? LinkDefaults.DefaultInboxPath() : s.Link.InboxPath;
+        LinkAutoAccept = s.Link.AutoAcceptFromPaired;
+        LinkShares.Clear();
+        foreach (var share in s.Link.Shares)
+            LinkShares.Add(new SharedFolderRow(share, SaveLink));
         _loading = false;
     }
 
@@ -161,6 +207,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         StopRecording();
         SaveTags();
+        SaveLink();
         IsOpen = false;
     }
 
@@ -193,6 +240,48 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         if (!_loading)
             AppSettings.Update(s => s.CheckForUpdates = value);
+    }
+
+    partial void OnLinkEnabledChanged(bool value) => SaveLink();
+    partial void OnLinkAutoAcceptChanged(bool value) => SaveLink();
+
+    public void SaveLink()
+    {
+        if (_loading)
+            return;
+        AppSettings.Update(s =>
+        {
+            s.Link.Enabled = LinkEnabled;
+            s.Link.DeviceName = string.IsNullOrWhiteSpace(LinkDeviceName) ? Environment.MachineName : LinkDeviceName.Trim();
+            s.Link.InboxPath = string.IsNullOrWhiteSpace(LinkInboxPath) ? LinkDefaults.DefaultInboxPath() : LinkInboxPath.Trim();
+            s.Link.AutoAcceptFromPaired = LinkAutoAccept;
+            s.Link.Shares = LinkShares.Select(r => r.ToModel()).ToList();
+        });
+    }
+
+    public void AddSharedFolder(string localPath)
+    {
+        if (string.IsNullOrWhiteSpace(localPath) || !Directory.Exists(localPath))
+            return;
+        if (LinkShares.Any(s => s.LocalPath.Equals(localPath, StringComparison.OrdinalIgnoreCase)))
+            return;
+        LinkShares.Add(new SharedFolderRow(new SharedFolder
+        {
+            Name = PathCrumbs.Title(localPath),
+            LocalPath = localPath,
+            ReadOnly = false,
+            LiveUpdates = false,
+        }, SaveLink));
+        SaveLink();
+    }
+
+    [RelayCommand]
+    private void RemoveSharedFolder(SharedFolderRow? row)
+    {
+        if (row is null)
+            return;
+        LinkShares.Remove(row);
+        SaveLink();
     }
 
     private void ShowAccentsFor(bool dark)

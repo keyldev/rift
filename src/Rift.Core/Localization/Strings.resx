@@ -308,4 +308,36 @@
   <data name="DiskNoDrives" xml:space="preserve"><value>No ready drives found.</value></data>
   <data name="DiskHoverHint" xml:space="preserve"><value>Hover a slice or category for details</value></data>
   <data name="TipDiskUsage" xml:space="preserve"><value>Analyze disk usage</value></data>
+  <data name="SectionNearbyPcs" xml:space="preserve"><value>Nearby PCs</value></data>
+  <data name="LinkStatusOnline" xml:space="preserve"><value>Online</value></data>
+  <data name="LinkStatusOffline" xml:space="preserve"><value>Offline</value></data>
+  <data name="LinkStatusPair" xml:space="preserve"><value>Pair</value></data>
+  <data name="LinkPairPrompt" xml:space="preserve"><value>Click to pair with a 6-digit PIN</value></data>
+  <data name="LinkPairTitle" xml:space="preserve"><value>Pair with PC</value></data>
+  <data name="LinkPairButton" xml:space="preserve"><value>Pair</value></data>
+  <data name="LinkPairFailed" xml:space="preserve"><value>Pairing failed.</value></data>
+  <data name="LinkEnterPin" xml:space="preserve"><value>Enter the 6-digit PIN shown on {0}:</value></data>
+  <data name="LinkShowPin" xml:space="preserve"><value>{0} wants to pair with this PC. Enter this PIN on {0}: {1}</value></data>
+  <data name="MenuSendToPc" xml:space="preserve"><value>Send to PC</value></data>
+  <data name="MenuSendSelectedToPc" xml:space="preserve"><value>Send selected files here</value></data>
+  <data name="MenuUnpairPeer" xml:space="preserve"><value>Unpair</value></data>
+  <data name="LinkSendingTitle" xml:space="preserve"><value>Send {0} → {1}</value></data>
+  <data name="LinkIncomingTitle" xml:space="preserve"><value>Incoming files</value></data>
+  <data name="LinkIncomingMessage" xml:space="preserve"><value>{0} wants to send {1} ({2}) to your Inbox.</value></data>
+  <data name="LinkAccept" xml:space="preserve"><value>Accept</value></data>
+  <data name="LinkDecline" xml:space="preserve"><value>Decline</value></data>
+  <data name="LinkReceivedTitle" xml:space="preserve"><value>Files received</value></data>
+  <data name="LinkReceivedMessage" xml:space="preserve"><value>Received {0} file(s) from {1} into your Inbox.</value></data>
+  <data name="LinkOpenInbox" xml:space="preserve"><value>Open Inbox</value></data>
+  <data name="SectionLink" xml:space="preserve"><value>Local Network (Rift Link)</value></data>
+  <data name="LinkHint" xml:space="preserve"><value>Browse shared folders and send files directly between PCs on your local network.</value></data>
+  <data name="LinkEnable" xml:space="preserve"><value>Enable local network sharing on this PC</value></data>
+  <data name="LinkDeviceName" xml:space="preserve"><value>PC name</value></data>
+  <data name="LinkInboxFolder" xml:space="preserve"><value>Inbox folder</value></data>
+  <data name="LinkAutoAccept" xml:space="preserve"><value>Auto-accept files sent from paired PCs</value></data>
+  <data name="LinkSharedFolders" xml:space="preserve"><value>Shared folders</value></data>
+  <data name="LinkAddShare" xml:space="preserve"><value>Add shared folder…</value></data>
+  <data name="LinkReadOnly" xml:space="preserve"><value>Read-only</value></data>
+  <data name="LinkLiveUpdates" xml:space="preserve"><value>Live updates</value></data>
+  <data name="LinkRemoveShare" xml:space="preserve"><value>Remove shared folder</value></data>
 </root>

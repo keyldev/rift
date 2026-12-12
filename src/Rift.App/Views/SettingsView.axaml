@@ -139,6 +139,48 @@
             <CheckBox IsChecked="{Binding Main.IsExplorerMenuEnabled}" IsVisible="{Binding Main.IsExplorerMenuSupported}"
                       Content="{x:Static l:Strings.ExplorerMenuToggle}" ToolTip.Tip="{x:Static l:Strings.ExplorerMenuToggleTip}" />
 
+            <!-- Local Network (Rift Link) -->
+            <TextBlock Classes="h" Text="{x:Static l:Strings.SectionLink}" />
+            <TextBlock Classes="hint" Text="{x:Static l:Strings.LinkHint}" />
+            <CheckBox IsChecked="{Binding LinkEnabled}" Content="{x:Static l:Strings.LinkEnable}" />
+            <StackPanel Spacing="8" IsEnabled="{Binding LinkEnabled}">
+              <DockPanel>
+                <TextBlock Classes="label" Text="{x:Static l:Strings.LinkDeviceName}" />
+                <TextBox Text="{Binding LinkDeviceName}" Width="260" HorizontalAlignment="Left" LostFocus="OnLinkFieldLostFocus" />
+              </DockPanel>
+              <DockPanel>
+                <TextBlock Classes="label" Text="{x:Static l:Strings.LinkInboxFolder}" />
+                <TextBox Text="{Binding LinkInboxPath}" LostFocus="OnLinkFieldLostFocus" />
+              </DockPanel>
+              <CheckBox IsChecked="{Binding LinkAutoAccept}" Content="{x:Static l:Strings.LinkAutoAccept}" />
+              <TextBlock Text="{x:Static l:Strings.LinkSharedFolders}" Foreground="{DynamicResource Rift.Muted}" Margin="0,6,0,0" />
+              <ItemsControl ItemsSource="{Binding LinkShares}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SharedFolderRow">
+                    <Border Background="{DynamicResource Rift.Bg}" CornerRadius="6" Padding="8,6">
+                      <StackPanel Spacing="6">
+                        <DockPanel>
+                          <Button DockPanel.Dock="Right" Classes="flat" ToolTip.Tip="{x:Static l:Strings.LinkRemoveShare}"
+                                  Command="{Binding $parent[ItemsControl].((vm:SettingsViewModel)DataContext).RemoveSharedFolderCommand}"
+                                  CommandParameter="{Binding}">
+                            <c:Icon Data="{StaticResource Icon.Trash}" />
+                          </Button>
+                          <TextBox Text="{Binding Name}" Width="160" DockPanel.Dock="Left" Margin="0,0,8,0" LostFocus="OnLinkFieldLostFocus" />
+                          <TextBlock Classes="hint" Text="{Binding LocalPath}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="16">
+                          <CheckBox IsChecked="{Binding ReadOnly}" Content="{x:Static l:Strings.LinkReadOnly}" />
+                          <CheckBox IsChecked="{Binding LiveUpdates}" Content="{x:Static l:Strings.LinkLiveUpdates}" />
+                        </StackPanel>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Classes="dialog" HorizontalAlignment="Left" Click="OnAddSharedFolderClick" Content="{x:Static l:Strings.LinkAddShare}" />
+            </StackPanel>
+
             <!-- Updates: only the installed Rift updates itself; the zip build points to GitHub -->
             <TextBlock Classes="h" Text="{x:Static l:Strings.SectionUpdates}" />
             <DockPanel>

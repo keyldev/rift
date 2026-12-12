@@ -32,6 +32,9 @@ public static class AddressResolver
                 return (AddressKind.Folder, Locations.LibrariesFolder);
             case LocationKind.Server:
                 return (AddressKind.Folder, path.TrimEnd('\\'));
+            case LocationKind.Peer:
+            case LocationKind.RemoteFolder:
+                return (AddressKind.Folder, path.TrimEnd('/'));
             case not LocationKind.Folder:
                 return (AddressKind.NotFound, path);
         }

@@ -65,6 +65,17 @@ public partial class MainWindowViewModel
             if (seen.Add(place.Path))
                 items.Add(Place(place.Label, place.Path, place.Icon, PaletteKind.Place));
         }
+
+        foreach (var peer in NearbyPeers)
+        {
+            var target = peer;
+            items.Add(new PaletteItem(peer.Name, peer.Subtitle, "Icon.Network", PaletteKind.Place, () => OpenOrPairPeer(target)));
+            if (peer.IsPaired && peer.IsOnline && !ActiveTab.IsRemote && ActiveTab.Selected.Count > 0)
+            {
+                items.Add(new PaletteItem($"{Strings.MenuSendToPc} · {peer.Name}", null, "Icon.Move", PaletteKind.Command,
+                    () => SendToPeerAsync(target)));
+            }
+        }
         return items;
     }
 

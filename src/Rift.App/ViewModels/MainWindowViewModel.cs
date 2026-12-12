@@ -42,6 +42,7 @@ public partial class MainWindowViewModel : ViewModelBase
         }
         LoadPinned();
         LoadTags();
+        InitializeLink();
         Services.AppSettings.Changed += LoadTags;
         TrackTheme();
         RefreshDrives(devicesChanged: true);

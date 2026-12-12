@@ -1,3 +1,4 @@
+using Rift.Core.Link;
 using Rift.Core.Localization;
 
 namespace Rift.Core;
@@ -22,6 +23,10 @@ public enum LocationKind
     Library,
     /// <summary>Every file and folder carrying one tag.</summary>
     Tag,
+    /// <summary>A paired LAN peer's shared folders: <c>rift://deviceId</c>.</summary>
+    Peer,
+    /// <summary>A folder on a paired LAN peer: <c>rift://deviceId/shareId[/sub]</c>.</summary>
+    RemoteFolder,
 }
 
 /// <summary>
@@ -78,6 +83,9 @@ public static class Locations
         return bar < SearchPrefix.Length ? null : (path[(bar + 1)..], path[SearchPrefix.Length..bar]);
     }
 
+    public static Func<string, string>? PeerNameResolver { get; set; }
+    public static Func<string, string, string>? ShareNameResolver { get; set; }
+
     public static LocationKind KindOf(string path) => path switch
     {
         _ when string.Equals(path, ThisPc, StringComparison.OrdinalIgnoreCase) => LocationKind.ThisPc,
@@ -87,6 +95,8 @@ public static class Locations
         _ when string.Equals(path, LibrariesFolder, StringComparison.OrdinalIgnoreCase) => LocationKind.Libraries,
         _ when ParseLibrary(path) is not null => LocationKind.Library,
         _ when ParseTag(path) is not null => LocationKind.Tag,
+        _ when LinkPaths.ParsePeer(path) is not null => LocationKind.Peer,
+        _ when LinkPaths.ParseRemote(path) is not null => LocationKind.RemoteFolder,
         _ when IsServer(path) => LocationKind.Server,
         _ => LocationKind.Folder,
     };
@@ -102,6 +112,8 @@ public static class Locations
         LocationKind.Libraries => Strings.PlaceLibraries,
         LocationKind.Library => ParseLibrary(path)!.Value.Name,
         LocationKind.Tag => ParseTag(path)!.Value.Name,
+        LocationKind.Peer => ResolvePeerName(LinkPaths.ParsePeer(path)!),
+        LocationKind.RemoteFolder => RemoteTitle(LinkPaths.ParseRemote(path)!.Value),
         LocationKind.Server => path.TrimEnd('\\')[2..],
         _ => PathCrumbs.Title(path),
     };
@@ -113,6 +125,8 @@ public static class Locations
         LocationKind.Search => [.. Crumbs(ParseSearch(path)!.Value.Root), new PathCrumb(Title(path), path)],
         LocationKind.Library => [new PathCrumb(Strings.PlaceLibraries, LibrariesFolder), new PathCrumb(Title(path), path)],
         LocationKind.Server => [new PathCrumb(Strings.PlaceNetwork, Network), new PathCrumb(Title(path), path.TrimEnd('\\'))],
+        LocationKind.Peer => [new PathCrumb(Strings.PlaceNetwork, Network), new PathCrumb(Title(path), path.TrimEnd('/'))],
+        LocationKind.RemoteFolder => RemoteCrumbs(LinkPaths.ParseRemote(path)!.Value),
         _ => [new PathCrumb(Title(path), path)],
     };
 
@@ -126,7 +140,10 @@ public static class Locations
             case LocationKind.Library:
                 return LibrariesFolder;
             case LocationKind.Server:
+            case LocationKind.Peer:
                 return Network;
+            case LocationKind.RemoteFolder:
+                return LinkPaths.GetDirectoryPath(path);
             case not LocationKind.Folder:
                 return null;
         }
@@ -140,6 +157,35 @@ public static class Locations
             return cut > 0 ? p[..cut] : null;
         }
         return ThisPc;
+    }
+
+    private static string ResolvePeerName(string deviceId) => PeerNameResolver?.Invoke(deviceId) ?? deviceId;
+
+    private static string ResolveShareName(string deviceId, string shareId) => ShareNameResolver?.Invoke(deviceId, shareId) ?? shareId;
+
+    private static string RemoteTitle((string DeviceId, string ShareId, string RelPath) parsed) =>
+        string.IsNullOrEmpty(parsed.RelPath)
+            ? ResolveShareName(parsed.DeviceId, parsed.ShareId)
+            : LinkPaths.GetFileName(parsed.RelPath);
+
+    private static IReadOnlyList<PathCrumb> RemoteCrumbs((string DeviceId, string ShareId, string RelPath) parsed)
+    {
+        var crumbs = new List<PathCrumb>
+        {
+            new(Strings.PlaceNetwork, Network),
+            new(ResolvePeerName(parsed.DeviceId), LinkPaths.Peer(parsed.DeviceId)),
+            new(ResolveShareName(parsed.DeviceId, parsed.ShareId), LinkPaths.RemoteFolder(parsed.DeviceId, parsed.ShareId)),
+        };
+        if (!string.IsNullOrEmpty(parsed.RelPath))
+        {
+            var built = "";
+            foreach (var segment in parsed.RelPath.Split('/'))
+            {
+                built = string.IsNullOrEmpty(built) ? segment : $"{built}/{segment}";
+                crumbs.Add(new PathCrumb(segment, LinkPaths.RemoteFolder(parsed.DeviceId, parsed.ShareId, built)));
+            }
+        }
+        return crumbs;
     }
 
     /// <summary>Drives as rows: free space in the Modified column, the drive type in Type, capacity in Size.</summary>

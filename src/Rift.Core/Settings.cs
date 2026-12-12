@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Rift.Core.Link;
 
 namespace Rift.Core;
 
@@ -36,6 +37,8 @@ public sealed class SettingsState
     public Dictionary<string, string> Hotkeys { get; set; } = [];
 
     public List<TagDefinition> Tags { get; set; } = [];
+
+    public LinkSettings Link { get; set; } = new();
 }
 
 public sealed class ColumnsState

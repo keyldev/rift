@@ -6,6 +6,7 @@ using Rift.App.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Rift.Core;
+using Rift.Core.Link;
 using Rift.Core.Localization;
 using Rift.Core.Operations;
 using Rift.Shell;
@@ -33,6 +34,7 @@ public partial class TabViewModel : ViewModelBase, IDisposable
     private readonly NavigationHistory _history;
     private CancellationTokenSource? _loading;
     private readonly List<FolderWatcher> _watchers = [];
+    private CancellationTokenSource? _remoteWatch;
     /// <summary>In the Recycle Bin view: what each row stands for, by its $R path.</summary>
     private Dictionary<string, RecycledItem> _recycled = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>The folder whose listing is on screen; reloading it edits the list instead of replacing it.</summary>
@@ -81,7 +83,8 @@ public partial class TabViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Title), nameof(Crumbs), nameof(DisplayPath), nameof(Location), nameof(IsFileSystem),
-        nameof(IsRecycleBin), nameof(IsSearch), nameof(CanEditItems), nameof(IsPlaceList), nameof(DateColumn), nameof(TypeColumn), nameof(SearchRoot))]
+        nameof(IsRemote), nameof(CanReceiveFiles), nameof(IsRecycleBin), nameof(IsSearch), nameof(CanEditItems),
+        nameof(IsPlaceList), nameof(DateColumn), nameof(TypeColumn), nameof(SearchRoot))]
     private string _path = "";
 
     [ObservableProperty]
@@ -96,14 +99,18 @@ public partial class TabViewModel : ViewModelBase, IDisposable
         Locations.Crumbs(Path).Select((c, i) => new CrumbItem(c.Label, c.Path, i > 0)).ToList();
 
     public LocationKind Location => Locations.KindOf(Path);
-    /// <summary>A real folder: files can be copied here, renamed, created. False for This PC and the Recycle Bin.</summary>
+    /// <summary>A real folder on local disk or UNC share.</summary>
     public bool IsFileSystem => Location == LocationKind.Folder;
+    /// <summary>A folder on a paired LAN peer (<c>rift://peer/share/...</c>).</summary>
+    public bool IsRemote => Location == LocationKind.RemoteFolder;
+    /// <summary>Files can be copied or moved into this tab (local folder or remote LAN share folder).</summary>
+    public bool CanReceiveFiles => Location is LocationKind.Folder or LocationKind.RemoteFolder;
     public bool IsRecycleBin => Location == LocationKind.RecycleBin;
     public bool IsSearch => Location == LocationKind.Search;
-    /// <summary>The rows are real files that can be copied, moved, renamed, deleted: a folder, search results, a library.</summary>
-    public bool CanEditItems => Location is LocationKind.Folder or LocationKind.Search or LocationKind.Library or LocationKind.Tag;
-    /// <summary>The rows are places to open (drives, computers, shares, libraries), not files.</summary>
-    public bool IsPlaceList => Location is LocationKind.ThisPc or LocationKind.Network or LocationKind.Server or LocationKind.Libraries;
+    /// <summary>The rows are real files that can be copied, moved, renamed, deleted: a folder, remote folder, search results, a library.</summary>
+    public bool CanEditItems => Location is LocationKind.Folder or LocationKind.RemoteFolder or LocationKind.Search or LocationKind.Library or LocationKind.Tag;
+    /// <summary>The rows are places to open (drives, computers, shares, libraries, LAN peers), not files.</summary>
+    public bool IsPlaceList => Location is LocationKind.ThisPc or LocationKind.Network or LocationKind.Server or LocationKind.Libraries or LocationKind.Peer;
     /// <summary>Where Ctrl+F searches from this tab: the folder itself, or the root of the current search.</summary>
     public string? SearchRoot => Location switch
     {
@@ -383,8 +390,16 @@ public partial class TabViewModel : ViewModelBase, IDisposable
 
         try
         {
-            // ShellExecute may wait on a slow share or on the app's own startup; not on the UI thread.
             var path = item.Entry.FullPath;
+            if (LinkPaths.ParseRemote(path) is { } remote && AppLink.Service.ResolvePairedPeer(remote.DeviceId) is { } peer)
+            {
+                var tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rift-remote", remote.DeviceId, remote.ShareId);
+                var localTemp = System.IO.Path.Combine(tempDir, item.Name);
+                await AppLink.Service.Client.DownloadFileAsync(peer, remote.ShareId, remote.RelPath, localTemp);
+                await Task.Run(() => Process.Start(new ProcessStartInfo(localTemp) { UseShellExecute = true }));
+                return;
+            }
+            // ShellExecute may wait on a slow share or on the app's own startup; not on the UI thread.
             await Task.Run(() => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }));
         }
         catch (Exception ex)
@@ -434,6 +449,7 @@ public partial class TabViewModel : ViewModelBase, IDisposable
                     LocationKind.ThisPc => Locations.ReadDrives(),
                     LocationKind.RecycleBin => ReadRecycleBin(),
                     LocationKind.Network or LocationKind.Server or LocationKind.Libraries or LocationKind.Library or LocationKind.Tag
+                        or LocationKind.Peer or LocationKind.RemoteFolder
                         => await Places.ReadAsync(path, showHidden, cts.Token),
                     _ => DirectoryReader.Read(path, showHidden, cts.Token),
                 };
@@ -646,6 +662,11 @@ public partial class TabViewModel : ViewModelBase, IDisposable
         StopWatching();
         var generation = _watchGeneration;
         var kind = Locations.KindOf(path);
+        if (kind == LocationKind.RemoteFolder)
+        {
+            WatchRemote(path, generation);
+            return;
+        }
         if (kind is not (LocationKind.Folder or LocationKind.RecycleBin or LocationKind.Library))
             return;
         _ = Task.Run(() =>
@@ -675,9 +696,43 @@ public partial class TabViewModel : ViewModelBase, IDisposable
         }), TaskScheduler.Default);
     }
 
+    private void WatchRemote(string path, int generation)
+    {
+        if (LinkPaths.ParseRemote(path) is not { } remote || AppLink.Service.ResolvePairedPeer(remote.DeviceId) is not { } peer)
+            return;
+        var cts = _remoteWatch = new CancellationTokenSource();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await AppLink.Service.Client.WatchDirAsync(peer, remote.ShareId, remote.RelPath, () =>
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (generation != _watchGeneration)
+                            return;
+                        if (RenamingItem is not null)
+                        {
+                            _reloadAfterRename = true;
+                            return;
+                        }
+                        _ = RefreshAsync();
+                    });
+                }, cts.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException)
+            {
+                // Stopped watching or peer went offline.
+            }
+        }, CancellationToken.None);
+    }
+
     private void StopWatching()
     {
         _watchGeneration++;
+        _remoteWatch?.Cancel();
+        _remoteWatch?.Dispose();
+        _remoteWatch = null;
         foreach (var watcher in _watchers)
             watcher.Dispose();
         _watchers.Clear();
